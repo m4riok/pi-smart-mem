@@ -3,8 +3,8 @@ import { readFile, readdir } from "node:fs/promises";
 import { join, relative, sep } from "node:path";
 import { type FileEntry, parseSessionEntries } from "@earendil-works/pi-coding-agent";
 import { RecordId } from "surrealdb";
-import { withDatabase } from "./database.ts";
-import type { Scope } from "./memory-store.ts";
+import { withDatabase, type DatabaseTarget } from "./database.ts";
+import { transcriptSchema, type Scope } from "./memory-store.ts";
 
 export function contentText(content: unknown): string {
   if (typeof content === "string") return content;
@@ -38,10 +38,22 @@ export function transcriptParts(entries: FileEntry[]): TranscriptPart[] {
   return parts;
 }
 
+// The local transcript index of an installation whose memories live on a shared server.
+export async function initializeTranscripts(path: string): Promise<void> {
+  await withDatabase(path, true, (db) => db.query(transcriptSchema).collect());
+}
+
 export class Archive {
-  readonly #path: string;
+  readonly #path: DatabaseTarget;
   readonly #project?: string;
-  constructor(path: string, project?: string) { this.#path = path; this.#project = project; }
+  readonly #transcripts: string;
+  // Transcripts always use an embedded store, even when memories use a shared server.
+  constructor(path: DatabaseTarget, project?: string, transcripts?: string) {
+    this.#path = path;
+    this.#project = project;
+    if (transcripts === undefined && typeof path !== "string") throw new Error("A shared Smart Mem archive needs a local transcript path");
+    this.#transcripts = transcripts ?? path as string;
+  }
 
   async pin(scope: Scope, text: string) {
     const project = this.#scope(scope);
@@ -125,7 +137,7 @@ export class Archive {
     if (!header) throw new Error(`Not a Pi transcript: ${path}`);
     const source = hash(path);
     const parts = transcriptParts(entries).map((row) => ({ ...row, key: new RecordId("smart_transcript", hash(`${source}:${row.entry}`)), source, path, session: header.id, cwd: header.cwd }));
-    await withDatabase(this.#path, false, async (db) => {
+    await withDatabase(this.#transcripts, false, async (db) => {
       await db.query(`BEGIN TRANSACTION;
         FOR $row IN $parts { LET $id = $row.key; UPSERT $id CONTENT $row; };
         COMMIT TRANSACTION;`, { parts });
@@ -134,7 +146,7 @@ export class Archive {
   }
 
   async searchTranscripts(query: string, { exclude, project, role }: TranscriptSearch = {}) {
-    return withDatabase(this.#path, false, async (db) => {
+    return withDatabase(this.#transcripts, false, async (db) => {
       const [rows] = await db.query<[(TranscriptPart & { session: string; cwd: string; path: string })[]]>(`
         SELECT id, text, session, cwd, entry, role, timestamp, path, search::score(1) AS score FROM smart_transcript
           WHERE ($exclude = NONE OR path != $exclude) AND ($project = NONE OR cwd = $project)
@@ -148,7 +160,7 @@ export class Archive {
   }
 
   async prune() {
-    await withDatabase(this.#path, false, async (db) => { await db.query("DELETE smart_transcript"); });
+    await withDatabase(this.#transcripts, false, async (db) => { await db.query("DELETE smart_transcript"); });
   }
 
   async backfill(root: string, progress: (message: string) => void) {
