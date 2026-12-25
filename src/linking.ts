@@ -5,7 +5,7 @@ import { traceDecision } from "./maintenance-trace.ts";
 import type { LinkPair, Memory } from "./memory-store.ts";
 import { operation, toolNames } from "./memory-tools.ts";
 import { runModel } from "./review.ts";
-import { prompt } from "./settings.ts";
+import { defaults, prompt } from "./settings.ts";
 
 export type LinkOptions = BatchOptions & { automatic?: boolean; full?: boolean };
 type LinkBatch = { left: Memory[]; right?: Memory[]; sourceIds: string[]; oversized?: boolean };
@@ -22,16 +22,18 @@ function input({ left, right, sourceIds }: LinkBatch) {
 // Each recursive split partitions a triangle into two triangles and a
 // rectangle, or a rectangle into two rectangles. No eligible pair is dropped
 // at a block boundary or needs to be enumerated in the prompt.
-export function planLinkBatches(notes: Memory[], pending: ReadonlySet<string>, fits: (payload: ReturnType<typeof input>) => boolean): LinkBatch[] {
+export function planLinkBatches(notes: Memory[], pending: ReadonlySet<string>, fits: (payload: ReturnType<typeof input>) => boolean, groupPending = defaults.groupPendingLinks): LinkBatch[] {
   const batches: LinkBatch[] = [];
   function visit(left: Memory[], right?: Memory[]) {
     if (!left.length || (right ? !right.length : left.length < 2)) return;
     const members = right ? [...left, ...right] : left;
-    const sourceIds = members.filter(({ id }) => pending.has(id)).map(({ id }) => id);
-    if (!sourceIds.length) return;
-    const batch = { left, right, sourceIds };
+    const sources = members.filter(({ id }) => pending.has(id));
+    if (!sources.length) return;
+    const batch = { left, right, sourceIds: sources.map(({ id }) => id) };
     if (fits(input(batch))) { batches.push(batch); return; }
     if (members.length === 2) { batches.push({ ...batch, oversized: true }); return; }
+    // Group only before the first split so more blocks contain no pending sources and can be skipped.
+    if (groupPending && left === notes) left = sources.concat(notes.filter(({ id }) => !pending.has(id)));
     const splitLeft = !right || left.length >= right.length;
     const side = splitLeft ? left : right!;
     const cut = Math.ceil(side.length / 2);
@@ -90,7 +92,7 @@ export async function linkMemories(options: LinkOptions) {
   for (const scope of scopes) {
     const { notes, sources } = await store.linkingSnapshot(scope, { full, signal });
     if (!sources.length || (automatic && sources.length < settings.linkThreshold)) continue;
-    const batches = planLinkBatches(notes, new Set(sources.map(({ id }) => id)), fits);
+    const batches = planLinkBatches(notes, new Set(sources.map(({ id }) => id)), fits, !full && settings.groupPendingLinks);
     if (!batches.length) {
       const ids = sources.map(({ id }) => id);
       const outcome = await retryDecision(options, scope, ids, `Linking ${scope} memories: no eligible pairs`, () => store.saveLinks(sources, [], ids, signal));

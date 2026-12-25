@@ -58,7 +58,7 @@ export const defaultReviewTools = [toolNames.memorySearch, toolNames.memoryRead,
 export const defaults = {
   device: "cpu" as Device, initialMessages: 10, periodicTurns: 10, periodicCalls: 15, flushSeconds: 60,
   providerRequestLimit: "unlimited" as number | "unlimited",
-  autoLink: false, debugLogging: false, linkThreshold: 10, include: [] as string[], exclude: [] as string[],
+  autoLink: false, groupPendingLinks: true, debugLogging: false, linkThreshold: 10, include: [] as string[], exclude: [] as string[],
   reviewModel: undefined as { provider: string; id: string } | undefined,
   reviewReasoning: undefined as ModelThinkingLevel | undefined,
   reviewTools: defaultReviewTools, prompts: {} as Partial<Record<PromptKey, string>>,
@@ -183,7 +183,7 @@ async function settingsMenu(ctx: ExtensionContext, settings: Settings, modelName
     ["Trigger phrases", "Edit"], ["Thresholds", "Edit"], ["Automatic linking", settings.autoLink ? "On" : "Off"],
     ["Model prompts", "Edit"], ["Transcript index", "Manage"], ["Debug logging", settings.debugLogging ? "ON" : "OFF"],
     ["Database access (this session)", databaseAccess], ["Pins", "Manage"],
-    ["Shared database", "Configure"],
+    ["Shared database", "Configure"], ["Group pending memories for linking", settings.groupPendingLinks ? "On" : "Off"],
   ];
   if (ctx.mode !== "tui") {
     const options = labels.map(([label, value]) => `${label}: ${value}`);
@@ -296,9 +296,11 @@ export async function openSettings(ctx: ExtensionContext, file: SettingsFile, re
         else ctx.ui.notify(`Enter a positive whole number${hint}`, "warning");
         break;
       }
-      case 7: {
-        const enabled = await ctx.ui.select("Automatic linking", ["Off", "On"]);
-        if (enabled) await file.update({ autoLink: enabled === "On" });
+      case 7:
+      case 14: {
+        const automatic = choice === 7;
+        const enabled = await ctx.ui.select(automatic ? "Automatic linking" : "Group pending memories for linking", ["Off", "On"]);
+        if (enabled) await file.update({ [automatic ? "autoLink" : "groupPendingLinks"]: enabled === "On" });
         break;
       }
       case 8: {

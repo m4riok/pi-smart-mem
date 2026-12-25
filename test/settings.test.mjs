@@ -91,6 +91,25 @@ test("Thresholds switches the provider request limit between a number and unlimi
   }
 });
 
+test("pending grouping defaults on and can be toggled independently of automatic linking", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "smart-mem-settings-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const file = new SettingsFile(dir);
+  for (const [current, next] of [["On", "Off"], ["Off", "On"]]) {
+    const answers = [`Group pending memories for linking: ${current}`, next];
+    await openSettings({ mode: "rpc", hasUI: true, ui: {
+      select: async (title, options) => {
+        const answer = answers.shift();
+        if (answer !== undefined) assert.ok(options.includes(answer), `${title}: missing ${answer}`);
+        return answer;
+      },
+    } }, file, [], { model: () => undefined, databaseAccess: () => "Disabled" });
+    const settings = await file.read();
+    assert.equal(settings.groupPendingLinks, next === "On");
+    assert.equal(settings.autoLink, false);
+  }
+});
+
 test("Exclude lists active and excluded phrases and applies only saved toggles", async (t) => {
   const dir = await mkdtemp(join(tmpdir(), "smart-mem-settings-"));
   t.after(() => rm(dir, { recursive: true, force: true }));
