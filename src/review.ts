@@ -1,6 +1,7 @@
 import { clampThinkingLevel, validateToolCall, type AssistantMessage, type Message, type ModelThinkingLevel } from "@earendil-works/pi-ai";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { contentText } from "./archive.ts";
+import { SharedDatabaseError } from "./database.ts";
 import { resultText, toolNames, type Operation } from "./memory-tools.ts";
 import { prompt, type Settings } from "./settings.ts";
 import { explicit, negative, normalizePhrase, strong, weak } from "./trigger-phrases.ts";
@@ -90,15 +91,21 @@ export async function runModel(ctx: ModelContext, messages: Message[], task: str
       let result: unknown;
       let saved: boolean | undefined;
       let isError = false;
+      let failure: SharedDatabaseError | undefined;
       try {
         const args = validateToolCall(definitions, call);
         const tool = tools.find(({ name }) => name === call.name);
         if (!tool) throw new Error(`Tool is not exposed: ${call.name}`);
         ({ value: result, saved } = await tool.call(args, signal));
         if (saved) report.saved++;
-      } catch (error) { result = String(error); isError = true; }
+      } catch (error) {
+        if (error instanceof SharedDatabaseError) failure = error;
+        result = String(error);
+        isError = true;
+      }
       const entry = { name: call.name, arguments: call.arguments, result: saved === undefined ? result : { saved, result }, isError };
       report.calls.push(entry);
+      if (failure) throw failure;
       context.push({ role: "toolResult", toolCallId: call.id, toolName: call.name, content: [{ type: "text", text: resultText(result, saved) }], isError, timestamp: Date.now() });
       if (options.done?.(entry)) return report;
     }
