@@ -57,6 +57,7 @@ export type PromptKey = keyof typeof prompts;
 export const defaultReviewTools = [toolNames.memorySearch, toolNames.memoryRead, toolNames.memoryAdd, toolNames.memoryReplace, toolNames.reinforceMemory, toolNames.skillSearch, toolNames.skillRead];
 export const defaults = {
   device: "cpu" as Device, initialMessages: 10, periodicTurns: 10, periodicCalls: 15, flushSeconds: 60,
+  providerRequestLimit: "unlimited" as number | "unlimited",
   autoLink: false, debugLogging: false, linkThreshold: 10, include: [] as string[], exclude: [] as string[],
   reviewModel: undefined as { provider: string; id: string } | undefined,
   reviewReasoning: undefined as ModelThinkingLevel | undefined,
@@ -78,7 +79,7 @@ export class SettingsFile {
     const result = { ...defaults, ...saved };
     result.reviewTools = result.reviewTools.map(currentToolName);
     for (const [, key] of counts) {
-      if (!Number.isSafeInteger(result[key]) || result[key] <= 0) throw new Error(`Invalid Smart Mem setting: ${key}`);
+      if (!validCount(key, result[key])) throw new Error(`Invalid Smart Mem setting: ${key}`);
     }
     if (result.device !== "cpu" && result.device !== "cuda") throw new Error("Invalid Smart Mem device");
     if (typeof result.debugLogging !== "boolean") throw new Error("Invalid Smart Mem setting: debugLogging");
@@ -104,7 +105,12 @@ const counts = [
   ["Initial injection (messages)", "initialMessages"], ["Periodic review (turns)", "periodicTurns"],
   ["Periodic review (tool calls)", "periodicCalls"], ["Flush timeout (seconds)", "flushSeconds"],
   ["Automatic linking (pending memories)", "linkThreshold"],
+  ["Provider requests per run", "providerRequestLimit"],
 ] as const;
+
+function validCount(key: typeof counts[number][1], value: number | "unlimited") {
+  return value === "unlimited" ? key === "providerRequestLimit" : Number.isSafeInteger(value) && value > 0;
+}
 
 export const enableWindowsGpu = "Enable Windows GPU models";
 type ModelSelection = ModelPreset | typeof enableWindowsGpu | undefined;
@@ -282,11 +288,12 @@ export async function openSettings(ctx: ExtensionContext, file: SettingsFile, re
         const match = counts.find(([name]) => label?.startsWith(`${name}:`));
         if (!match) break;
         const [name, key] = match;
-        const value = await ctx.ui.input(name, String(s[key]));
-        if (value === undefined) break;
-        const number = Number(value);
-        if (Number.isSafeInteger(number) && number > 0) await file.update({ [key]: number });
-        else ctx.ui.notify("Enter a positive whole number", "warning");
+        const hint = key === "providerRequestLimit" ? " or unlimited" : "";
+        const input = await ctx.ui.input(hint ? `${name} (positive whole number${hint})` : name, String(s[key]));
+        if (input === undefined) break;
+        const value = input.trim().toLowerCase() === "unlimited" ? "unlimited" : Number(input);
+        if (validCount(key, value)) await file.update({ [key]: value });
+        else ctx.ui.notify(`Enter a positive whole number${hint}`, "warning");
         break;
       }
       case 7: {

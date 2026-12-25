@@ -3,8 +3,7 @@ import { test } from "node:test";
 import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai";
 import { SharedDatabaseError } from "../src/database.ts";
 import { detectTrigger, injectionText, newReport, runModel } from "../src/review.ts";
-
-const defaults = { include: [], exclude: [] };
+import { defaults } from "../src/settings.ts";
 
 test("correction and explicit save triggers are separate and overridable", () => {
   const cases = [
@@ -71,6 +70,29 @@ test("model runs end with a user turn when the transcript ends with an assistant
   await run([user]);
   assert.deepEqual(roles(), ["system", "user"]);
   assert.deepEqual(sent.at(-1)[1], user);
+});
+
+test("model runs default to unlimited and count provider requests, not individual tool calls", async () => {
+  let requests = 0;
+  const ctx = { model: { id: "fixture", reasoning: false }, thinkingLevel: "off", getSystemPrompt: () => "Base prompt", modelRegistry: {
+    streamSimple() {
+      requests++;
+      return { result: async () => requests > 16 ? fauxAssistantMessage("Done") :
+        fauxAssistantMessage([fauxToolCall("lookup", {}), fauxToolCall("lookup", {})], { stopReason: "toolUse" }) };
+    },
+  } };
+  const lookup = { name: "lookup", description: "Fixture", parameters: { type: "object", properties: {} }, call: async () => ({ value: "ok" }) };
+  const run = (settings, report) => runModel(ctx, [{ role: "user", content: "Question", timestamp: 1 }], "Task", [lookup], { settings, report });
+
+  const completed = await run(defaults);
+  assert.equal(requests, 17);
+  assert.equal(completed.calls.length, 32);
+
+  requests = 0;
+  const limited = newReport();
+  await assert.rejects(run({ ...defaults, providerRequestLimit: 2 }, limited), /after 2 provider requests/);
+  assert.equal(requests, 2);
+  assert.equal(limited.calls.length, 4);
 });
 
 test("a shared database failure ends the model run but keeps its tool call in the report", async () => {

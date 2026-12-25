@@ -158,6 +158,8 @@ The **main agent** can save a memory directly during normal work. You don't have
 
 In `/psm-settings`, use **Trigger phrases** to adjust which corrections start a review and **Thresholds** to change the periodic intervals and the pre-compaction review timeout. You can also choose a **Review model** or let reviews use the current session's model, and edit the review guidance under **Model prompts**.
 
+**Thresholds** → **Provider requests per run** defaults to `unlimited`. Enter a positive whole number to cap how many requests Smart Mem sends to the model in a single review, memory selection, linking, or maintenance run. One request can return multiple tool calls. The pre-compaction review timeout still applies independently.
+
 #### How a review decides what to save
 
 A trigger starts a review, not a save. The reviewer decides whether the information will be useful in later sessions, chooses the appropriate scope, and searches that scope before writing anything:

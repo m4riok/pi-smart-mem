@@ -71,6 +71,26 @@ test("setup picker permits explicit GPU selection when ready and keeps CPU as th
   assert.equal(embeddingDevice(await gpu.result, "cpu"), "cuda");
 });
 
+test("Thresholds switches the provider request limit between a number and unlimited", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "smart-mem-settings-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const file = new SettingsFile(dir);
+  assert.equal((await file.read()).providerRequestLimit, "unlimited");
+
+  for (const [current, next] of [["unlimited", 8], [8, "unlimited"]]) {
+    const answers = ["Thresholds: Edit", `Provider requests per run: ${current}`];
+    await openSettings({ mode: "rpc", hasUI: true, ui: {
+      select: async (title, options) => {
+        const answer = answers.shift();
+        if (answer !== undefined) assert.ok(options.includes(answer), `${title}: missing ${answer}`);
+        return answer;
+      },
+      input: async () => String(next),
+    } }, file, [], { model: () => undefined, databaseAccess: () => "Disabled" });
+    assert.equal((await file.read()).providerRequestLimit, next);
+  }
+});
+
 test("Exclude lists active and excluded phrases and applies only saved toggles", async (t) => {
   const dir = await mkdtemp(join(tmpdir(), "smart-mem-settings-"));
   t.after(() => rm(dir, { recursive: true, force: true }));

@@ -76,7 +76,8 @@ export async function runModel(ctx: ModelContext, messages: Message[], task: str
   // models reject a request that ends with an assistant message (prefill), so ask
   // for the task in a user turn. Transcripts ending in a tool result are already valid.
   if (context.filter(({ role }) => role !== "system").at(-1)?.role === "assistant") context.push({ role: "user", content: taskRequest, timestamp: Date.now() });
-  for (let iteration = 0; iteration < 16; iteration++) {
+  const limit = settings.providerRequestLimit === "unlimited" ? Infinity : settings.providerRequestLimit;
+  for (let iteration = 0; iteration < limit; iteration++) {
     signal?.throwIfAborted();
     const response = await ctx.modelRegistry.streamSimple(model, { messages: context }, { signal, reasoning: reasoning === "off" ? undefined : reasoning }).result();
     options.onResponse?.(response);
@@ -110,7 +111,7 @@ export async function runModel(ctx: ModelContext, messages: Message[], task: str
       if (options.done?.(entry)) return report;
     }
   }
-  throw new Error("Model tool loop did not finish after 16 calls to the provider");
+  throw new Error(`Model tool loop did not finish after ${limit} provider request${limit === 1 ? "" : "s"}`);
 }
 
 export function reviewTask(settings: Settings, trigger: Trigger, request?: string) {
