@@ -608,7 +608,9 @@ test("Pi runs user-triggered and periodic reviews and adds independent, repeatab
     fauxAssistantMessage("Third answer"),
     (ctx) => {
       seen.push("initial");
-      assert.match(getCurrentSystemPrompt(ctx.messages), /Injection task fixture/);
+      const system = getCurrentSystemPrompt(ctx.messages);
+      assert.equal(system.split(prompts.precedence).length - 1, 1);
+      assert.match(system, /Injection task fixture/);
       return fauxAssistantMessage(fauxToolCall("psm_select_memories", { ids: [note.id] }));
     },
     (ctx) => {
@@ -1648,7 +1650,7 @@ test("foreground, automatic review, and reclassify share classification and sess
         return fauxAssistantMessage("Foreground response");
       },
       ({ messages }) => {
-        seen.push({ prompt: messages[0].sections?.["smart-mem-task"], tools: getCurrentTools(messages) });
+        seen.push({ prompt: getCurrentSystemPrompt(messages), tools: getCurrentTools(messages) });
         return fauxAssistantMessage("No new durable information");
       },
       ({ messages }) => {
@@ -1662,12 +1664,13 @@ test("foreground, automatic review, and reclassify share classification and sess
     const [foreground, review, reclassify] = seen.slice(index * 3);
     for (const observation of [foreground, review, reclassify]) {
       for (const key of ["classification", "sessionSearch"]) {
-        assert.ok(observation.prompt.includes(rules[key]));
+        assert.equal(observation.prompt.split(rules[key]).length - 1, 1);
         if (index) assert.ok(!observation.prompt.includes(prompts[key]));
       }
       assert.ok(observation.tools.some(({ name }) => name === "psm_session_search"));
     }
     assert.ok(foreground.tools.some(({ name }) => name === "psm_memory_add"));
+    for (const key of ["precedence", "write"]) assert.equal(review.prompt.split(prompts[key]).length - 1, 1);
     assert.match(review.prompt, /Explicit task fixture/);
     assert.match(reclassify.prompt, /If the available evidence does not clearly support a different kind, keep the current kind/);
   }

@@ -1,4 +1,4 @@
-import { clampThinkingLevel, validateToolCall, type AssistantMessage, type Message, type ModelThinkingLevel } from "@earendil-works/pi-ai";
+import { clampThinkingLevel, getCurrentSystemPrompt, validateToolCall, type AssistantMessage, type Message, type ModelThinkingLevel } from "@earendil-works/pi-ai";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { contentText } from "./archive.ts";
 import { SharedDatabaseError } from "./database.ts";
@@ -114,9 +114,12 @@ export async function runModel(ctx: ModelContext, messages: Message[], task: str
   throw new Error(`Model tool loop did not finish after ${limit} provider request${limit === 1 ? "" : "s"}`);
 }
 
-export function reviewTask(settings: Settings, trigger: Trigger, request?: string) {
+export function reviewTask(messages: Message[], settings: Settings, trigger: Trigger, request?: string) {
+  const system = getCurrentSystemPrompt(messages);
   const search = settings.reviewTools.includes(toolNames.sessionSearch) && prompt(settings, "sessionSearch");
-  return [prompt(settings, "precedence"), prompt(settings, "write"), prompt(settings, "classification"), search, prompt(settings, "review"), prompt(settings, trigger), request && JSON.stringify(request)].filter(Boolean).join("\n\n");
+  const missing = [prompt(settings, "precedence"), prompt(settings, "write"), prompt(settings, "classification"), search]
+    .filter((text) => text && !system.includes(text));
+  return [...missing, prompt(settings, "review"), prompt(settings, trigger), request && JSON.stringify(request)].filter(Boolean).join("\n\n");
 }
 
 export function injectionText(entries: readonly string[], cap = 32 * 1024) {

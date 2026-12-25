@@ -1,7 +1,7 @@
 import { stat } from "node:fs/promises";
 import { join } from "node:path";
 import { convertToLlm, getAgentDir, type ExtensionAPI, type ExtensionCommandContext, type ExtensionContext } from "@earendil-works/pi-coding-agent";
-import type { Message } from "@earendil-works/pi-ai";
+import { getCurrentSystemPrompt, type Message } from "@earendil-works/pi-ai";
 import { Type } from "typebox";
 import { Archive, contentText } from "./src/archive.ts";
 import { embeddingDevice, embeddingDeviceLabel, models, type Device, type ModelPreset, type Progress } from "./src/embeddings.ts";
@@ -345,7 +345,9 @@ export default function smartMemory(pi: ExtensionAPI): void {
       ids.push(...new Set(chosen)); submitted = true;
       return { value: { selected: ids.length } };
     });
-    const task = [prompt(settings, "precedence"), prompt(settings, "injection")].join("\n\n");
+    const precedence = prompt(settings, "precedence");
+    const injection = prompt(settings, "injection");
+    const task = getCurrentSystemPrompt(messages).includes(precedence) ? injection : `${precedence}\n\n${injection}`;
     const report = await runModel(queued.modelContext, messages, task, [...available, selection], { settings, signal: queued.signal, done: () => submitted });
     if (!submitted || (queued.manual && !ids.length)) {
       const failure = report.calls.find(({ isError }) => isError);
@@ -402,7 +404,7 @@ export default function smartMemory(pi: ExtensionAPI): void {
             return { value: { reinforced: saved }, saved };
           }));
       }
-      const task = reviewTask(settings, trigger, request);
+      const task = reviewTask(messages, settings, trigger, request);
       await runModel(ctx, evidence?.messages ?? messages, evidence ? `${task}\n\n${prompt(settings, "reinforce")}` : task, available, { settings, reviewer: true, signal, report });
     };
     let onAbort!: () => void;
