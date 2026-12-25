@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { stripVTControlCharacters } from "node:util";
-import { getCurrentSystemPrompt, getCurrentTools, fauxProvider, fauxAssistantMessage, fauxToolCall, contentText } from "@earendil-works/pi-ai";
+import { getCurrentSystemMessage, getCurrentSystemPrompt, getCurrentTools, fauxProvider, fauxAssistantMessage, fauxToolCall, contentText } from "@earendil-works/pi-ai";
 import { createAgentSession, DefaultResourceLoader, initTheme, ModelRuntime, SessionManager, SettingsManager, ToolExecutionComponent } from "@earendil-works/pi-coding-agent";
 import { getKeybindings, KeybindingsManager, setKeybindings } from "@earendil-works/pi-tui";
 import { Archive } from "../src/archive.ts";
@@ -853,7 +853,12 @@ test("memory guidance keeps the start of the request unchanged when tools change
   session.setActiveToolsByName(session.getActiveToolNames().filter((name) => name !== "psm_memory_related"));
   await session.prompt("Second request");
   assert.deepEqual(requests[1].slice(0, requests[0].length), requests[0]);
-  for (const messages of requests) assert.match(getCurrentSystemPrompt(messages), /Recall prompt fixture[\s\S]*Standing pin fixture/);
+  for (const messages of requests) {
+    const { memory_guidance, user_pinned_guidelines } = getCurrentSystemMessage(messages).sections;
+    assert.match(memory_guidance, /Recall prompt fixture/);
+    assert.doesNotMatch(memory_guidance, /Standing pin fixture/);
+    assert.equal(user_pinned_guidelines, "<user_pinned_guidelines>\nStanding pin fixture\n</user_pinned_guidelines>");
+  }
   assert.ok(!getCurrentTools(requests[1]).some(({ name }) => name === "psm_memory_related"));
   assert.deepEqual(errors, []);
 });
@@ -1108,7 +1113,7 @@ test("Pins settings show scoped pins and only remove confirmed pins from future 
     assert.deepEqual(confirmation, { title: `Remove ${group.toLowerCase()} pin?`, text });
   };
   const counts = () => panel.render(100).join("\n");
-  assert.ok((await inspect()).includes(localText));
+  assert.ok((await inspect()).includes(`<user_pinned_guidelines>\n${globalText}\n\n${localText}\n</user_pinned_guidelines>`));
   await manage("Project", false, localText);
   assert.ok((await local.pins()).includes(localText));
   assert.match(counts(), /Project: 0 mem · 0 skills · 1 pins/);
@@ -1123,7 +1128,9 @@ test("Pins settings show scoped pins and only remove confirmed pins from future 
   await manage("Global", true, globalText);
   assert.deepEqual(await archive.pins(), []);
   assert.match(counts(), /Global: 1 mem · 0 skills · 0 pins/);
-  assert.ok(!(await inspect()).includes(globalText));
+  const afterGlobalRemoval = await inspect();
+  assert.ok(!afterGlobalRemoval.includes(globalText));
+  assert.ok(!afterGlobalRemoval.includes("<user_pinned_guidelines>"));
   assert.deepEqual(await other.pins(), ["Unrelated pin"]);
   assert.deepEqual(await store.read(note.id), note);
   assert.deepEqual(errors, []);

@@ -496,11 +496,16 @@ export default function smartMemory(pi: ExtensionAPI): void {
     if (active.has(toolNames.memoryAdd)) guidance.push(prompt(settings, "classification"));
     if (active.has(toolNames.sessionSearch)) guidance.push(prompt(settings, "sessionSearch"));
     if (main && active.has(toolNames.skillSave)) guidance.push(prompt(settings, "skillWrite"));
-    if (pins.length) guidance.push(...pins);
-    if (!guidance.length) return;
-    // Replacing the prompt makes Pi rebuild the start of the request when tools change, which misses the provider cache.
-    if (event.systemPromptOptions.forceSystemPrompt === undefined) event.systemPromptOptions.sections.memory_guidance = guidance.join("\n\n");
-    else return { systemPrompt: [event.systemPrompt, ...guidance].join("\n\n") };
+    const pinText = pins.join("\n\n");
+    const { sections, forceSystemPrompt } = event.systemPromptOptions;
+    // Pi ignores structured sections if another extension has already forced the prompt.
+    if (forceSystemPrompt !== undefined) {
+      if (pinText) guidance.push(`<user_pinned_guidelines>\n${pinText}\n</user_pinned_guidelines>`);
+      if (guidance.length) return { systemPrompt: [event.systemPrompt, ...guidance].join("\n\n") };
+      return;
+    }
+    if (guidance.length) sections.memory_guidance = guidance.join("\n\n");
+    if (pinText) sections.user_pinned_guidelines = pinText;
   });
 
   pi.on("context_with_system", (event, ctx) => {
