@@ -348,7 +348,7 @@ export default function smartMemory(pi: ExtensionAPI): void {
     const precedence = prompt(settings, "precedence");
     const injection = prompt(settings, "injection");
     const task = getCurrentSystemPrompt(messages).includes(precedence) ? injection : `${precedence}\n\n${injection}`;
-    const report = await runModel(queued.modelContext, messages, task, [...available, selection], { settings, signal: queued.signal, done: () => submitted });
+    const report = await runModel(queued.modelContext, messages, task, [...available, selection], { settings, transcript: true, signal: queued.signal, done: () => submitted });
     if (!submitted || (queued.manual && !ids.length)) {
       const failure = report.calls.find(({ isError }) => isError);
       if (failure) throw new Error(`${failure.name}: ${String(failure.result).split("\n\nReceived arguments:\n", 1)[0]}`);
@@ -405,7 +405,7 @@ export default function smartMemory(pi: ExtensionAPI): void {
           }));
       }
       const task = reviewTask(messages, settings, trigger, request);
-      await runModel(ctx, evidence?.messages ?? messages, evidence ? `${task}\n\n${prompt(settings, "reinforce")}` : task, available, { settings, reviewer: true, signal, report });
+      await runModel(ctx, evidence?.messages ?? messages, evidence ? `${task}\n\n${prompt(settings, "reinforce")}` : task, available, { settings, transcript: true, reviewer: true, signal, report });
     };
     let onAbort!: () => void;
     const abort = new Promise<never>((_, reject) => {

@@ -1946,6 +1946,7 @@ test("non-interactive compaction queues refresh behind review without waiting fo
   faux.appendResponses([
     (ctx) => {
       stages.push("flush");
+      assert.match(contentText(ctx.messages.at(-1).content), /do not continue the conversation/i);
       assert.match(getCurrentSystemPrompt(ctx.messages), /Before this context boundary/);
       assert.match(text(ctx.messages), /User text 0/);
       assert.match(text(ctx.messages), /User text 5/);
@@ -1954,6 +1955,7 @@ test("non-interactive compaction queues refresh behind review without waiting fo
     () => { stages.push("summary"); return fauxAssistantMessage("Fixture summary of earlier conversation"); },
     (ctx) => {
       stages.push("refresh");
+      assert.match(contentText(ctx.messages.at(-1).content), /do not continue the conversation/i);
       assert.match(getCurrentSystemPrompt(ctx.messages), /Injection task fixture/);
       assert.match(text(ctx.messages), /Fixture summary of earlier conversation/);
       return fauxAssistantMessage(fauxToolCall("psm_select_memories", { ids: [note.id] }));
@@ -1993,7 +1995,9 @@ test("recall explains weight and initial injection can follow stored links for m
       return fauxAssistantMessage(fauxToolCall("psm_memory_read", { id: note.id }));
     },
     ({ messages }) => {
-      retrieved = messages.findLast(({ role, toolName }) => role === "toolResult" && toolName === "psm_memory_read");
+      retrieved = messages.at(-1);
+      assert.equal(retrieved.role, "toolResult");
+      assert.equal(retrieved.toolName, "psm_memory_read");
       return fauxAssistantMessage(fauxToolCall("psm_memory_related", { id: note.id }));
     },
     ({ messages }) => {

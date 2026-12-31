@@ -43,7 +43,7 @@ test("injection takes longest whole-note prefix measured in UTF-8 bytes", () => 
   assert.deepEqual(injectionText(["abc", "é", "x"], 7), { kept: ["abc", "é"], overflow: true });
 });
 
-test("model runs end with a user turn when the transcript ends with an assistant reply", async () => {
+test("only copied conversations end with a Smart Mem task reminder, regardless of the last role", async () => {
   const sent = [];
   const ctx = { model: { id: "fixture", reasoning: false }, thinkingLevel: "off", getSystemPrompt: () => "Base prompt", modelRegistry: {
     streamSimple(_model, { messages }) {
@@ -55,21 +55,22 @@ test("model runs end with a user turn when the transcript ends with an assistant
   const reply = fauxAssistantMessage("Answer");
   const leading = { role: "system", content: "Base prompt", timestamp: 0 };
   const update = { role: "system", content: "Later instruction", timestamp: 3 };
-  const run = (messages) => runModel(ctx, messages, "Task", [], { settings: defaults });
-  const roles = () => sent.at(-1).map(({ role }) => role);
-
-  await run([user, reply]);
-  assert.deepEqual(roles(), ["system", "user", "assistant", "user"]);
-  assert.match(sent.at(-1).at(-1).content, /task/i);
-  await run([leading, user, reply, update]);
-  assert.deepEqual(roles(), ["system", "user", "assistant", "system", "user"]);
+  const summary = { role: "user", content: "Summary of the earlier conversation", timestamp: 5 };
   const toolResult = { role: "toolResult", toolCallId: "call", toolName: "lookup", content: [{ type: "text", text: "{}" }], isError: false, timestamp: 4 };
   const call = fauxAssistantMessage(fauxToolCall("lookup", {}, { id: "call" }), { stopReason: "toolUse" });
-  await run([user, call, toolResult]);
-  assert.deepEqual(roles(), ["system", "user", "assistant", "toolResult"]);
-  await run([user]);
-  assert.deepEqual(roles(), ["system", "user"]);
-  assert.deepEqual(sent.at(-1)[1], user);
+  for (const history of [[user, reply], [user, reply, update], [user, call, toolResult], [summary]]) {
+    const messages = [leading, ...history];
+    await runModel(ctx, messages, "Task", [], { settings: defaults, transcript: true });
+    assert.deepEqual(messages, [leading, ...history]);
+    assert.deepEqual(sent.at(-1).slice(1, -1), history);
+    const reminder = sent.at(-1).at(-1);
+    assert.equal(reminder.role, "user");
+    assert.match(reminder.content, /carry out the smart-mem task/i);
+    assert.match(reminder.content, /do not continue the conversation/i);
+  }
+
+  await runModel(ctx, [summary], "Task", [], { settings: defaults });
+  assert.deepEqual(sent.at(-1).slice(1), [summary]);
 });
 
 test("model runs default to unlimited and count provider requests, not individual tool calls", async () => {

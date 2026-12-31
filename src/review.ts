@@ -53,12 +53,12 @@ export function runnerContext(messages: Message[], systemPrompt: string): Messag
   });
 }
 
-const taskRequest = "Carry out the smart-mem task described in the system prompt.";
+const taskRequest = "Carry out the smart-mem task described in the system prompt. Treat the preceding conversation as context only. Do not continue the conversation or perform the user's original task.";
 
 export type ModelContext = Pick<ExtensionContext, "model" | "modelRegistry" | "thinkingLevel" | "getSystemPrompt">;
 
 export async function runModel(ctx: ModelContext, messages: Message[], task: string, tools: Operation[], options: {
-  settings: Settings; reviewer?: boolean; reasoning?: ModelThinkingLevel; signal?: AbortSignal; report?: RunReport;
+  settings: Settings; transcript?: boolean; reviewer?: boolean; reasoning?: ModelThinkingLevel; signal?: AbortSignal; report?: RunReport;
   done?: (call: ToolLog) => boolean; onResponse?: (response: AssistantMessage) => void;
 }): Promise<RunReport> {
   const { settings, signal, report = newReport() } = options;
@@ -72,10 +72,8 @@ export async function runModel(ctx: ModelContext, messages: Message[], task: str
   const leading = source[0];
   if (leading.role !== "system") throw new Error("Pi context has no leading system prompt");
   const context: Message[] = [{ ...leading, sections: { ...leading.sections, "smart-mem-task": `\n\n${task}` }, toolsAdded: definitions }, ...source.slice(1)];
-  // A transcript captured at turn end usually ends with the assistant's reply. Many
-  // models reject a request that ends with an assistant message (prefill), so ask
-  // for the task in a user turn. Transcripts ending in a tool result are already valid.
-  if (context.filter(({ role }) => role !== "system").at(-1)?.role === "assistant") context.push({ role: "user", content: taskRequest, timestamp: Date.now() });
+  // Mark the handoff even when the copied chat ends mid-task with a tool result.
+  if (options.transcript) context.push({ role: "user", content: taskRequest, timestamp: Date.now() });
   const limit = settings.providerRequestLimit === "unlimited" ? Infinity : settings.providerRequestLimit;
   for (let iteration = 0; iteration < limit; iteration++) {
     signal?.throwIfAborted();
