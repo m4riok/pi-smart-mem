@@ -1,6 +1,6 @@
 {
   "name": "pi-smart-mem",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Persistent project and global memory for Pi with local embeddings",
   "keywords": [
     "pi-package",
